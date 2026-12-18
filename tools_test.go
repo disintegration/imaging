@@ -1175,3 +1175,19 @@ func TestOverlayCenter(t *testing.T) {
 		})
 	}
 }
+
+func TestOverlayTransparentSource(t *testing.T) {
+	bg := image.NewNRGBA(image.Rect(0, 0, 2, 1))
+	bg.SetNRGBA(0, 0, color.NRGBA{R: 127})
+	fg := image.NewNRGBA(bg.Bounds())
+	fg.SetNRGBA(1, 0, color.NRGBA{B: 255, A: 255})
+
+	got := Overlay(bg, fg, image.Point{}, 0)
+	if !bytes.Equal(got.Pix, bg.Pix) {
+		t.Errorf("zero opacity changed the background to %v", got.Pix)
+	}
+	got = Overlay(bg, fg, image.Point{}, 1)
+	if got.NRGBAAt(0, 0) != bg.NRGBAAt(0, 0) || got.NRGBAAt(1, 0) != fg.NRGBAAt(1, 0) {
+		t.Errorf("unexpected pixels after overlay: %v", got.Pix)
+	}
+}
