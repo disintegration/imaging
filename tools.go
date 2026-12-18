@@ -188,6 +188,9 @@ func PasteCenter(background, img image.Image) *image.NRGBA {
 func Overlay(background, img image.Image, pos image.Point, opacity float64) *image.NRGBA {
 	opacity = math.Min(math.Max(opacity, 0.0), 1.0) // Ensure 0.0 <= opacity <= 1.0.
 	dst := Clone(background)
+	if opacity == 0 {
+		return dst
+	}
 	pos = pos.Sub(background.Bounds().Min)
 	pasteRect := image.Rectangle{Min: pos, Max: pos.Add(img.Bounds().Size())}
 	interRect := pasteRect.Intersect(dst.Bounds())
@@ -221,6 +224,11 @@ func Overlay(background, img image.Image, pos image.Point, opacity float64) *ima
 				coef2 := opacity * a2 / 255
 				coef1 := (1 - coef2) * a1 / 255
 				coefSum := coef1 + coef2
+				i += 4
+				j += 4
+				if coefSum == 0 {
+					continue
+				}
 				coef1 /= coefSum
 				coef2 /= coefSum
 
@@ -228,9 +236,6 @@ func Overlay(background, img image.Image, pos image.Point, opacity float64) *ima
 				d[1] = uint8(g1*coef1 + g2*coef2)
 				d[2] = uint8(b1*coef1 + b2*coef2)
 				d[3] = uint8(math.Min(a1+a2*opacity*(255-a1)/255, 255))
-
-				i += 4
-				j += 4
 			}
 		}
 	})
