@@ -3,6 +3,7 @@ package imaging
 import (
 	"image"
 	"image/color"
+	"math"
 	"testing"
 )
 
@@ -641,5 +642,97 @@ func BenchmarkRotate(b *testing.B) {
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
 		Rotate(testdataBranchesJPG, 30, color.Transparent)
+	}
+}
+
+func TestShear(t *testing.T) {
+	// Use non-zero bounds and a stride wider than the cropped image.
+	parent := image.NewNRGBA(image.Rect(-4, 0, 0, 4))
+	src := parent.SubImage(image.Rect(-3, 1, -1, 3)).(*image.NRGBA)
+	src.SetNRGBA(-3, 1, color.NRGBA{7, 8, 9, 0})
+	src.SetNRGBA(-2, 1, color.NRGBA{10, 11, 12, 255})
+	src.SetNRGBA(-3, 2, color.NRGBA{255, 0, 0, 255})
+	src.SetNRGBA(-2, 2, color.NRGBA{0, 255, 0, 85})
+	bg := color.NRGBA{0, 0, 255, 85}
+
+	for _, tc := range []struct {
+		factor float64
+		pix    []uint8
+	}{
+		{1, []uint8{
+			7, 8, 9, 0, 10, 11, 12, 255, 0, 0, 255, 85,
+			0, 0, 255, 85, 255, 0, 0, 255, 0, 255, 0, 85,
+		}},
+		{-1, []uint8{
+			0, 0, 255, 85, 7, 8, 9, 0, 10, 11, 12, 255,
+			255, 0, 0, 255, 0, 255, 0, 85, 0, 0, 255, 85,
+		}},
+		{0.5, []uint8{
+			7, 8, 9, 0, 10, 11, 12, 255, 0, 0, 255, 85,
+			191, 0, 64, 170, 191, 64, 0, 170, 0, 128, 128, 85,
+		}},
+		{-0.5, []uint8{
+			0, 0, 255, 43, 10, 11, 12, 128, 8, 8, 73, 170,
+			255, 0, 0, 255, 0, 255, 0, 85, 0, 0, 255, 85,
+		}},
+	} {
+		want := &image.NRGBA{Rect: image.Rect(0, 0, 3, 2), Stride: 12, Pix: tc.pix}
+		got := ShearH(src, tc.factor, bg)
+		if !compareNRGBA(got, want, 0) {
+			t.Errorf("ShearH(%v): got %v, want %v", tc.factor, got.Pix, want.Pix)
+		}
+		got = ShearV(Transpose(src), tc.factor, bg)
+		if !compareNRGBA(got, Transpose(want), 0) {
+			t.Errorf("ShearV(%v): got %v, want %v", tc.factor, got.Pix, Transpose(want).Pix)
+		}
+	}
+}
+
+func TestShearBounds(t *testing.T) {
+	src := image.NewGray(image.Rect(1, 2, 4, 7))
+	src.SetGray(3, 6, color.Gray{Y: 255})
+	got := ShearV(src, 1.25, color.Transparent)
+	if got.Rect != image.Rect(0, 0, 3, 8) || got.NRGBAAt(2, 7) != (color.NRGBA{255, 255, 255, 128}) {
+		t.Fatalf("fractional edge clipped: %v", got)
+	}
+
+	for _, shear := range []func(image.Image, float64, color.Color) *image.NRGBA{ShearH, ShearV} {
+		if !shear(&image.NRGBA{}, 1, color.Transparent).Bounds().Empty() {
+			t.Error("expected an empty image")
+		}
+		for _, factor := range []float64{math.NaN(), math.Inf(1), math.Inf(-1), math.MaxFloat64} {
+			if !shear(src, factor, color.Transparent).Bounds().Empty() {
+				t.Errorf("expected empty result for factor %v", factor)
+			}
+		}
+		line := New(1, 1, color.White)
+		for _, factor := range []float64{0, 5} {
+			clone := shear(line, factor, color.Black)
+			if !compareNRGBA(clone, line, 0) || &clone.Pix[0] == &line.Pix[0] {
+				t.Error("expected an independent copy")
+			}
+		}
+	}
+}
+
+func TestShearTransparent(t *testing.T) {
+	src := New(1, 2, color.NRGBA{255, 1, 2, 0})
+	got := ShearH(src, 0.5, color.Transparent)
+	if got.NRGBAAt(0, 1) != (color.NRGBA{}) || got.NRGBAAt(1, 1) != (color.NRGBA{}) {
+		t.Error("transparent samples should not contribute color")
+	}
+}
+
+func BenchmarkShearH(b *testing.B) {
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		ShearH(testdataBranchesJPG, 0.5, color.Transparent)
+	}
+}
+
+func BenchmarkShearV(b *testing.B) {
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		ShearV(testdataBranchesJPG, 0.5, color.Transparent)
 	}
 }

@@ -129,6 +129,106 @@ func Rotate270(img image.Image) *image.NRGBA {
 	return dst
 }
 
+// ShearH shifts each successive row of img by factor pixels to the right.
+// A negative factor shifts rows to the left. For example, 0.5 moves the
+// image one pixel to the right every two rows. The canvas expands to fit
+// the result and bgColor fills the uncovered area.
+// A non-finite factor returns an empty image.
+func ShearH(img image.Image, factor float64, bgColor color.Color) *image.NRGBA {
+	return shear(img, factor, bgColor, false)
+}
+
+// ShearV shifts each successive column of img by factor pixels downwards.
+// A negative factor shifts columns upwards. The canvas expands to fit
+// the result and bgColor fills the uncovered area.
+// A non-finite factor returns an empty image.
+func ShearV(img image.Image, factor float64, bgColor color.Color) *image.NRGBA {
+	return shear(img, factor, bgColor, true)
+}
+
+func shear(img image.Image, factor float64, bgColor color.Color, vertical bool) *image.NRGBA {
+	src := newScanner(img)
+	length, lines := src.w, src.h
+	if vertical {
+		length, lines = src.h, src.w
+	}
+	if length <= 0 || lines <= 0 {
+		return &image.NRGBA{}
+	}
+
+	// The first and last pixel centers are lines-1 steps apart.
+	extra := math.Ceil(math.Abs(factor) * float64(lines-1))
+	maxInt := int(^uint(0) >> 1)
+	if math.IsNaN(extra) || extra >= float64(maxInt/4/lines-length) {
+		return &image.NRGBA{}
+	}
+	if extra == 0 {
+		return Clone(img)
+	}
+
+	w, h := length+int(extra), lines
+	if vertical {
+		w, h = h, w
+	}
+	bg := color.NRGBAModel.Convert(bgColor).(color.NRGBA)
+	dst := New(w, h, bg)
+	parallel(0, lines, func(indices <-chan int) {
+		buf := make([]uint8, length*4)
+		for i := range indices {
+			// Anchor negative shears at the last line instead of the first.
+			n := i
+			if factor < 0 {
+				n = lines - 1 - i
+			}
+			shift, frac := math.Modf(float64(n) * math.Abs(factor))
+			if vertical {
+				src.scan(i, 0, i+1, src.h, buf)
+				shearLine(dst.Pix[int(shift)*dst.Stride+i*4:], dst.Stride, buf, frac, bg)
+			} else {
+				row := dst.Pix[i*dst.Stride+int(shift)*4:]
+				if frac == 0 {
+					src.scan(0, i, src.w, i+1, row)
+					continue
+				}
+				src.scan(0, i, src.w, i+1, buf)
+				shearLine(row, 4, buf, frac, bg)
+			}
+		}
+	})
+	return dst
+}
+
+// Only adjacent samples along the shear axis contribute to a pixel.
+// Blend in premultiplied space, including the two edges against the background.
+func shearLine(dst []uint8, step int, src []uint8, frac float64, bg color.NRGBA) {
+	if frac == 0 {
+		for i := 0; i < len(src); i += 4 {
+			copy(dst[i/4*step:], src[i:i+4])
+		}
+		return
+	}
+
+	prev := bg
+	for i := 0; i <= len(src); i += 4 {
+		next := bg
+		if i < len(src) {
+			next = color.NRGBA{src[i], src[i+1], src[i+2], src[i+3]}
+		}
+		a := float64(prev.A) * frac
+		b := float64(next.A) * (1 - frac)
+		d := dst[i/4*step:][:4]
+		if a+b == 0 {
+			d[0], d[1], d[2], d[3] = 0, 0, 0, 0
+		} else {
+			d[0] = clamp((a*float64(prev.R) + b*float64(next.R)) / (a + b))
+			d[1] = clamp((a*float64(prev.G) + b*float64(next.G)) / (a + b))
+			d[2] = clamp((a*float64(prev.B) + b*float64(next.B)) / (a + b))
+			d[3] = clamp(a + b)
+		}
+		prev = next
+	}
+}
+
 // Rotate rotates an image by the given angle counter-clockwise .
 // The angle parameter is the rotation angle in degrees.
 // The bgColor parameter specifies the color of the uncovered zone after the rotation.
