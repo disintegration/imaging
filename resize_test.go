@@ -375,6 +375,21 @@ func TestFit(t *testing.T) {
 	}
 }
 
+func TestFitExactDimensions(t *testing.T) {
+	for _, tc := range []struct {
+		src, limit, want image.Point
+	}{
+		{image.Pt(18, 14), image.Pt(9, 9), image.Pt(9, 7)},
+		{image.Pt(30, 44), image.Pt(15, 22), image.Pt(15, 22)},
+	} {
+		img := image.NewNRGBA(image.Rectangle{Max: tc.src})
+		got := Fit(img, tc.limit.X, tc.limit.Y, NearestNeighbor).Bounds().Size()
+		if got != tc.want {
+			t.Errorf("Fit %v into %v: got %v, want %v", tc.src, tc.limit, got, tc.want)
+		}
+	}
+}
+
 func TestFitGolden(t *testing.T) {
 	got := Fit(testdataBranchesPNG, 150, 150, Box)
 	name := filepath.Join("testdata", "out_fit.png")

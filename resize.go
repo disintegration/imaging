@@ -243,13 +243,14 @@ func Fit(img image.Image, width, height int, filter ResampleFilter) *image.NRGBA
 	srcAspectRatio := float64(srcW) / float64(srcH)
 	maxAspectRatio := float64(maxW) / float64(maxH)
 
+	// Divide last so an exact scaled dimension isn't truncated one pixel short.
 	var newW, newH int
 	if srcAspectRatio > maxAspectRatio {
 		newW = maxW
-		newH = int(float64(newW) / srcAspectRatio)
+		newH = int(float64(newW) * float64(srcH) / float64(srcW))
 	} else {
 		newH = maxH
-		newW = int(float64(newH) * srcAspectRatio)
+		newW = int(float64(newH) * float64(srcW) / float64(srcH))
 	}
 
 	return Resize(img, newW, newH, filter)
